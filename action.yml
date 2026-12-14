@@ -30,7 +30,7 @@ inputs:
     required: false
     default: ""
   comment:
-    description: Post the report on the pull request. Needs `permissions: pull-requests: write`.
+    description: 'Post the report on the pull request. Needs `permissions: pull-requests: write`.'
     required: false
     default: "true"
   working-directory:
