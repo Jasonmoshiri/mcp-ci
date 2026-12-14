@@ -1,0 +1,93 @@
+name: mcp-ci
+description: Check an MCP server change against the calls clients really make, and report it on the pull request.
+author: Jason Moshiri
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  server:
+    description: Command that starts the new version of the server (stdio).
+    required: true
+  baseline:
+    description: Tool snapshot of the old version, from `mcp-ci snapshot`. Use this or baseline-server.
+    required: false
+    default: ""
+  baseline-server:
+    description: Command that starts the old version. Needed to replay calls on both versions.
+    required: false
+    default: ""
+  calls:
+    description: Recorded calls, as JSON Lines from `mcp-ci record`.
+    required: false
+    default: ""
+  fail-on:
+    description: "used: fail when a recorded call breaks (default). breaking: also on any breaking schema change. never: report only."
+    required: false
+    default: used
+  replay-also:
+    description: Comma-separated tools to replay even though they aren't marked read-only. Only against a test instance.
+    required: false
+    default: ""
+  comment:
+    description: Post the report on the pull request. Needs `permissions: pull-requests: write`.
+    required: false
+    default: "true"
+  working-directory:
+    description: Where to run the server commands.
+    required: false
+    default: "."
+
+outputs:
+  verdict:
+    description: breaks, review, contract, warning or clean.
+    value: ${{ steps.check.outputs.verdict }}
+  affected:
+    description: How many recorded calls break.
+    value: ${{ steps.check.outputs.affected }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+
+    - id: check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        MCPCI_SERVER: ${{ inputs.server }}
+        MCPCI_BASELINE: ${{ inputs.baseline }}
+        MCPCI_BASELINE_SERVER: ${{ inputs.baseline-server }}
+        MCPCI_CALLS: ${{ inputs.calls }}
+        MCPCI_FAIL_ON: ${{ inputs.fail-on }}
+        MCPCI_REPLAY_ALSO: ${{ inputs.replay-also }}
+      run: |
+        args=(check --server "$MCPCI_SERVER" --fail-on "$MCPCI_FAIL_ON" --markdown "$RUNNER_TEMP/mcp-ci.md" --json "$RUNNER_TEMP/mcp-ci.json")
+        if [ -n "$MCPCI_BASELINE_SERVER" ]; then args+=(--baseline-server "$MCPCI_BASELINE_SERVER"); else args+=(--baseline "$MCPCI_BASELINE"); fi
+        if [ -n "$MCPCI_CALLS" ]; then args+=(--calls "$MCPCI_CALLS"); fi
+        if [ -n "$MCPCI_REPLAY_ALSO" ]; then args+=(--replay-also "$MCPCI_REPLAY_ALSO"); fi
+        set +e
+        node "$GITHUB_ACTION_PATH/src/cli.ts" "${args[@]}"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ -f "$RUNNER_TEMP/mcp-ci.md" ]; then cat "$RUNNER_TEMP/mcp-ci.md" >> "$GITHUB_STEP_SUMMARY"; fi
+        if [ -f "$RUNNER_TEMP/mcp-ci.json" ]; then
+          node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log("verdict=" + r.verdict); console.log("affected=" + r.affected)' "$RUNNER_TEMP/mcp-ci.json" >> "$GITHUB_OUTPUT"
+        fi
+
+    - if: inputs.comment == 'true' && github.event.pull_request
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        if [ -f "$RUNNER_TEMP/mcp-ci.md" ]; then
+          node "$GITHUB_ACTION_PATH/src/cli.ts" comment --file "$RUNNER_TEMP/mcp-ci.md" || echo "::warning::mcp-ci could not comment on the pull request (a fork's token can't write comments)"
+        fi
+
+    - shell: bash
+      env:
+        CODE: ${{ steps.check.outputs.exit-code }}
+      run: exit "${CODE:-2}"
