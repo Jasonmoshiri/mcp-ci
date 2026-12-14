@@ -1,0 +1,42 @@
+{
+  "name": "mcp-ci",
+  "version": "0.1.0",
+  "description": "Check an MCP server change against the calls clients really make: schema diff, recorded-call impact, replay of read-only tools with a noise filter, and description checks, as a pull-request comment.",
+  "type": "module",
+  "bin": {
+    "mcp-ci": "bin/mcp-ci.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "src",
+    "scripts",
+    "action.yml"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc -p .",
+    "bench": "node bench/run.ts --out docs/results.md --example docs/example-comment.md",
+    "build": "node scripts/build.js",
+    "prepare": "node scripts/build.js"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ci",
+    "github-action",
+    "breaking-changes",
+    "contract-testing",
+    "replay",
+    "ai-agents"
+  ],
+  "author": "Jason Moshiri",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jasonmoshiri/mcp-ci.git"
+  }
+}

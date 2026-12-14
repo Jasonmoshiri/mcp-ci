@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.tgz
+calls.jsonl
+mcp-tools.json
+report.md
+report.json
