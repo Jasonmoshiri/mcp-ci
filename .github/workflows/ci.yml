@@ -1,0 +1,84 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: ["22", "24"]
+        include:
+          - os: windows-latest
+            node: "24"
+          - os: macos-latest
+            node: "24"
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Tests (real server processes, a fake GitHub API)
+        run: npm test
+      - name: Package, install and run, the way a user would
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try" && npm init -y > /dev/null
+          npm install --no-audit --no-fund "$RUNNER_TEMP"/mcp-ci-*.tgz
+          npx mcp-ci --version
+          npx mcp-ci lint --server "node $GITHUB_WORKSPACE/bench/server.ts --case base"
+
+  typecheck-and-bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Type check (TypeScript and Node types are fetched here only; the package has no dependencies)
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund typescript@5.9.3 @types/node@26.6.11
+          npx tsc -p .
+      - name: Benchmark
+        run: node bench/run.ts --calls 200
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Record some traffic against version 1
+        run: node bench/run.ts --record-only --calls 100 --keep calls.jsonl
+      - id: mcp
+        name: Run this repository's action on a breaking change
+        uses: ./
+        with:
+          server: node bench/server.ts --case result-field-renamed
+          baseline-server: node bench/server.ts --case base
+          calls: calls.jsonl
+          fail-on: never
+          comment: "false"
+      - name: The action found the renamed field
+        env:
+          VERDICT: ${{ steps.mcp.outputs.verdict }}
+          AFFECTED: ${{ steps.mcp.outputs.affected }}
+        run: test "$VERDICT" = breaks && test "$AFFECTED" -gt 0
